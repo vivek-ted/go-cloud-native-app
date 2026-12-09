@@ -1,0 +1,76 @@
+# Full local stack: `docker compose up -d --build --wait`
+#   postgres + redis  → migrate (runs once, exits) → app on http://localhost:8080
+# To run only the dependencies and the app from your IDE: `docker compose up -d --wait postgres redis`
+name: gcn
+
+x-database-url: &database-url postgres://gcn:gcn-local-only@postgres:5432/gcn?sslmode=disable
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: gcn
+      POSTGRES_PASSWORD: gcn-local-only
+      POSTGRES_DB: gcn
+    ports:
+      - "127.0.0.1:5432:5432"          # bind to localhost only, not your whole network
+    volumes:
+      # Postgres 18 images keep data under /var/lib/postgresql/18/docker, so the
+      # volume mounts the parent directory (older guides use .../data, which is wrong for 18).
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gcn -d gcn"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:8-alpine
+    # No password locally; the port is bound to localhost only. Production Redis must use AUTH/TLS.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]   # denylist is short-lived: no persistence needed
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  # One-shot schema migration. Uses the Dockerfile's "build" stage (Go toolchain + source),
+  # because the final distroless image contains only the server binary.
+  migrate:
+    build:
+      context: .
+      target: build
+    command: ["go", "run", "./cmd/migrate", "up"]
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    build: .                            # the same image CI pushes to ECR
+    environment:
+      PORT: "8080"
+      DATABASE_URL: *database-url       # "postgres" = the service name, resolved by Compose's DNS
+      REDIS_ADDR: redis:6379
+      JWT_SECRET: local-dev-secret-change-me-0123456789abcdef
+      JWT_TTL: 1h
+      CONTEXT_TIMEOUT: 5s
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true                     # mirrors readOnlyRootFilesystem in the k8s Deployment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully   # never start against an un-migrated schema
+    restart: unless-stopped
+    # No healthcheck: the distroless image has no shell or curl to run one.
+
+volumes:
+  postgres-data:

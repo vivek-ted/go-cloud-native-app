@@ -1,10 +1,24 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+namespace: gcn
 resources:
   - namespace.yaml
   - ../../base
   - ingress.yaml
+  - external-services.yaml       # postgres + redis → Docker Compose on the host
+  - migrate-job.yaml
 images:
-  - name: go-cloud-native-app      # matches the placeholder in deployment.yaml
+  - name: go-cloud-native-app      # matches the placeholder in deployment.yaml and migrate-job.yaml
     newName: go-cloud-native-app
     newTag: local
+# Kustomize appends a content hash to each generated Secret name (e.g. api-env-7f9c2m) and
+# rewrites every reference to it, so changing a value rolls the pods automatically.
+# These are LOCAL-ONLY values matching compose.yaml; real environments must not keep secrets in git.
+secretGenerator:
+  - name: api-env
+    literals:
+      - DATABASE_URL=postgres://gcn:gcn-local-only@postgres:5432/gcn?sslmode=disable
+      - REDIS_ADDR=redis:6379
+      - JWT_SECRET=local-dev-secret-change-me-0123456789abcdef
+      - JWT_TTL=1h
+      - CONTEXT_TIMEOUT=5s

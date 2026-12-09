@@ -10,7 +10,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/vivek-ted/go-cloud-native-app/internal/config"
+	"github.com/vivek-ted/go-cloud-native-app/bootstrap"
 )
 
 // Server is an HTTP server that shuts down gracefully when its context ends.
@@ -20,25 +20,19 @@ type Server struct {
 	logger          *slog.Logger
 }
 
-// New builds a Server from the config and route handlers.
-func New(cfg config.Config, healthHandler http.Handler, logger *slog.Logger) *Server {
+// New builds a Server from the settings and the root handler (see route.Setup).
+func New(env *bootstrap.Env, handler http.Handler, logger *slog.Logger) *Server {
 	return &Server{
 		httpServer: &http.Server{
-			Addr:         cfg.Addr(),
-			Handler:      newRouter(healthHandler),
-			ReadTimeout:  cfg.ReadTimeout,
-			WriteTimeout: cfg.WriteTimeout,
-			IdleTimeout:  cfg.IdleTimeout,
+			Addr:         env.Addr(),
+			Handler:      handler,
+			ReadTimeout:  env.ReadTimeout,
+			WriteTimeout: env.WriteTimeout,
+			IdleTimeout:  env.IdleTimeout,
 		},
-		shutdownTimeout: cfg.ShutdownTimeout,
+		shutdownTimeout: env.ShutdownTimeout,
 		logger:          logger,
 	}
-}
-
-func newRouter(healthHandler http.Handler) http.Handler {
-	mux := http.NewServeMux()
-	mux.Handle("GET /healthz", healthHandler)
-	return mux
 }
 
 // Run listens on the configured address and serves until ctx is cancelled.

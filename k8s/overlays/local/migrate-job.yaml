@@ -1,0 +1,53 @@
+# Applies the database migrations once, before the app rolls out (`make deploy-local` waits for it).
+# A Job's pod template is immutable, so deploy-local deletes the old Job before applying a new one.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  labels:
+    app.kubernetes.io/name: migrate
+spec:
+  backoffLimit: 3                   # retry a failed migration up to 3 times, then mark the Job failed
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: migrate
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # Wait until Postgres accepts connections, instead of failing and burning retries.
+        # -U is required: UID 65532 has no /etc/passwd entry in this image, and without a user
+        # name libpq refuses to even try ("no attempt").
+        - name: wait-for-postgres
+          image: postgres:18-alpine
+          command: ["sh", "-c", "until pg_isready -h postgres -p 5432 -U gcn -d gcn; do echo waiting for postgres; sleep 2; done"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: migrate
+          image: go-cloud-native-app        # same placeholder as the Deployment; the overlay sets the tag
+          command: ["/migrate", "up"]
+          envFrom:
+            - secretRef:
+                name: api-env               # only DATABASE_URL is read
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

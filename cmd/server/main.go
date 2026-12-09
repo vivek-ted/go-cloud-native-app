@@ -4,13 +4,14 @@ package main
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 
-	"github.com/vivek-ted/go-cloud-native-app/internal/config"
-	"github.com/vivek-ted/go-cloud-native-app/internal/health"
-	"github.com/vivek-ted/go-cloud-native-app/internal/server"
+	"github.com/vivek-ted/go-cloud-native-app/api/route"
+	"github.com/vivek-ted/go-cloud-native-app/api/server"
+	"github.com/vivek-ted/go-cloud-native-app/bootstrap"
 )
 
 func main() {
@@ -23,14 +24,17 @@ func main() {
 }
 
 func run(logger *slog.Logger) error {
-	cfg, err := config.Load(os.Getenv)
-	if err != nil {
-		return err
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := server.New(cfg, health.NewHandler(), logger)
-	return srv.Run(ctx)
+	app, err := bootstrap.App(ctx, os.Getenv, logger)
+	if err != nil {
+		return err
+	}
+	defer app.Close()
+
+	mux := http.NewServeMux()
+	route.Setup(app, mux)
+
+	return server.New(app.Env, mux, logger).Run(ctx)
 }
