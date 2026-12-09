@@ -1,0 +1,22 @@
+# Postgres and Redis run in Docker Compose on your machine (compose.yaml), so their data
+# lives in the Compose volume and survives `make kind-down`.
+#
+# ExternalName Services give them in-cluster DNS names: "postgres" and "redis" resolve
+# (as a DNS CNAME) to host.docker.internal, which Docker Desktop routes to your Mac, where
+# Compose publishes 5432 and 6379. The app keeps using postgres:5432 / redis:6379 unchanged.
+# On EKS the same pattern can point "postgres" at an RDS endpoint.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  type: ExternalName
+  externalName: host.docker.internal
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+spec:
+  type: ExternalName
+  externalName: host.docker.internal
